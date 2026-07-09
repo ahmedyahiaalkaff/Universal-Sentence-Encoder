@@ -71,7 +71,7 @@ class SelfAttention(nn.Module):
     self.W_O = nn.Linear(HEADS * input_len, input_len, bias=False)
 
   def setKV(self, from_attn):
-    for a,i in self.single_heads:
+    for i,a in enumerate(self.single_heads):
       a.w_k = from_attn.single_heads[i].w_k
       a.w_v = from_attn.single_heads[i].w_v
     
@@ -100,7 +100,7 @@ class Encoder(nn.Module):
     for f,i in self.feedfwd:
       y.append(f(z[i]))
     yr = torch.zeors(HEADS * input_len)
-    toch.cat(y, dim=1, out=yr)
+    torch.cat(y, dim=1, out=yr)
     yr = self.add_norm(z, yr)
     return yr
 
@@ -115,19 +115,19 @@ class Decoder(nn.Module):
     self.feedfwd = []
     for i in range(0, output_nr):
       self.feedfwd.append(FeedForward(output_len))
-    
+
 
   def forward(self, x:torch.Tensor, k:torch.Tensor, v:torch.Tensor) -> torch.Tensor:
     z = self.attention(x)
     z2 = self.add_norm(x, z)
     z3 = self.encoder_decoder_attention(z, k, v)
     z = self.add_norm(z3, z2)
-    
+
     y = []
     for f,i in self.feedfwd:
       y.append(f(z[i]))
     yr = torch.zeors(HEADS * input_len)
-    toch.cat(y, dim=1, out=yr)
+    torch.cat(y, dim=1, out=yr)
     yr = self.add_norm(z, yr)
     return yr
 
@@ -135,22 +135,26 @@ class Decoder(nn.Module):
 class Transformer(nn.Module):
   def __init__(self, input_len, output_nr, output_len, encoder_nr, vocab_size):
     super().__init__()
-    self.encoders = []
-    self.decoders = []
-    self.linear_and_sm = []
+    encoders = []
+    decoders = []
+    linear_and_sm = []
     for l in range(0, output_nr):
-      self.linear_and_sm.append(LinearAndSoftmax(input_len, vocab_size))
+      linear_and_sm.append(LinearAndSoftmax(input_len, vocab_size))
     for i in range(0, encoder_nr):
-      self.encoders.append(Encoder(input_len, output_nr, output_len))
+      encoders.append(Encoder(input_len, output_nr, output_len))
     for i in range(0, encoder_nr):
-      self.decoders.append(Decoder(input_len, output_nr, output_len, self.encoders[encoder_nr - 1]))
+      decoders.append(Decoder(input_len, output_nr, output_len, encoders[encoder_nr - 1]))
+    
+    self.encoders = nn.ModuleList(encoders)
+    self.decoders = nn.ModuleList(decoders)
+    self.linear_and_sm = nn.ModuleList(linear_and_sm)
 
   def forward(self, x:torch.Tensor, xx: torch.Tensor) -> torch.Tensor:
     z = x
     for i in range(0, len(self.encoders)):
       z = self.encoders[i](z)
 
-    
+
     dz = xx
     for i in range(0, len(self.decoders)):
       dz = self.decoders[i](dz)
@@ -159,7 +163,7 @@ class Transformer(nn.Module):
       y.append(l(dz[i]))
 
     yr = torch.zeors(HEADS * input_len)
-    toch.cat(y, dim=1, out=yr)
+    torch.cat(y, dim=1, out=yr)
     return yr
 
 class LinearAndSoftmax(nn.Module):
@@ -197,10 +201,103 @@ for i, sentence in enumerate(doc.sentences):
 vocab_size = len(vocabulary)
 print("vocab size", vocab_size)
 
+embeddings = {}
+
+def getEmbedding(word):
+  return [0, 0, 0 ,0]
+
+for w in vocabulary:
+  embeddings[w] = getEmbedding(w)
 
 tf = Transformer(4, 3, 4, 2, vocab_size)
+# print("tf parameters")
+# for parameter in tf.parameters():
+#   print(parameter)
+
+# Training loop
+lossFn = nn.MSELoss()
+optimizer = optim.Adamax(tf.parameters(), lr=0.4)
+tf.train()
+tf.zero_grad()
+cnt = 0
+BATCH_SIZE = 5
+y = torch.zeros(3, 4).to(device)
+yy = torch.zeros(3, 4).to(device)
+for i, sentence in enumerate(doc.sentences):
+  l = len(sentence.words)
+  for i, token in enumerate(sentence.words):
+
+    if i+6 > l-1:
+      break
+    
+    xh = []
+    xh.append(getEmbedding(token.text))
+    for j in range(i+1, i+3):
+      xh.append(getEmbedding(sentence.words[j].text))
+
+    x = torch.tensor(xh)
+    # print(x)
+
+    yh = []
+    for j in range(i+3, i+6):
+      yh.append(getEmbedding(sentence.words[j].text))
+
+    y_old = y
+    y = torch.tensor(yh)
+    # print("y:", y)
+    # print("y_old:", y_old)
+    y = y + y_old
+
+    yy = tf(x) + yy
+
+    if (cnt % BATCH_SIZE) == 0:
+        loss = lossFn(y, yy)
+        y = torch.zeros(4, 3).to(device)
+        yy = torch.zeros(4, 3).to(device)
+        print(loss)
+
+        loss.backward()
+        optimizer.step() 
+        optimizer.zero_grad()  
+
+    cnt += 1
 
 
+
+
+
+
+
+
+
+
+cnt = 0
+BATCH_SIZE = 5
+y = torch.zeros((N-1)*l).to(device)
+yy = torch.zeros((N-1)*l).to(device)
+
+for ngram in ngrams:
+    x = dict[ngram[int((N-1)/2)]]
+    #print(x)
+    y_old = y
+    y = torch.zeros((N-1)*l) 
+    torch.cat([dict[ngram[0]],dict[ngram[1]],dict[ngram[3]],dict[ngram[4]]],dim=-1,out=y)
+    #print(y)
+    y = y + y_old
+
+    yy = tf(x, y) + yy
+
+    if (cnt % BATCH_SIZE) == 0:
+        loss = lossFn(y,yy)
+        y = torch.zeros((N-1)*l).to(device)
+        yy = torch.zeros((N-1)*l).to(device)
+        print(loss)
+
+        loss.backward()
+        optimizer.step() 
+        optimizer.zero_grad()  
+
+    cnt += 1
 
 # test = torch.randn(2,3)
 # print("input", test)

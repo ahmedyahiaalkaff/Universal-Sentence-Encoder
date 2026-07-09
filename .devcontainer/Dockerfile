@@ -3,6 +3,7 @@ RUN apt-get update
 RUN apt-get install -y python3 python3-pip
 # added zstd for ollama installation
 RUN apt-get install -y zstd 
+RUN apt-get install python3.10-venv
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN pip install stanza
 RUN pip install numpy
